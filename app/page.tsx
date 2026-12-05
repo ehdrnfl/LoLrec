@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import RecommendPanel from "./components/RecommendPanel";
+import ChampIcon from "./components/ChampIcon";
 
 type Player = {
   champion: string;
@@ -153,17 +154,7 @@ function TeamBoard({
                 </div>
               </div>
 
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
-                  picked
-                    ? accent === "blue"
-                      ? "bg-sky-400/15 text-sky-200"
-                      : "bg-rose-400/15 text-rose-200"
-                    : "bg-slate-800 text-slate-500"
-                }`}
-              >
-                {picked ? player.champion.slice(0, 1) : "—"}
-              </div>
+              <ChampIcon name={picked ? player.champion : undefined} size={36} />
             </div>
           );
         })}
@@ -176,8 +167,9 @@ function TeamBoard({
             bans.map((champion, index) => (
               <span
                 key={`${champion}-${index}`}
-                className="rounded-md bg-slate-800 px-2 py-1 text-xs text-slate-300"
+                className="flex items-center gap-1.5 rounded-md bg-slate-800 px-2 py-1 text-xs text-slate-300"
               >
+                <ChampIcon name={champion} size={20} />
                 {champion}
               </span>
             ))
