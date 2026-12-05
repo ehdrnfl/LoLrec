@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 type Player = {
   champion: string;
   position: string;
+  positionSource?: "lcu" | "estimated" | "unknown";
+  confidence?: number | null;
 };
 
 type DraftData = {
@@ -140,7 +142,11 @@ function TeamBoard({
                   {slot.temporary
                     ? "포지션 정보 없음 · 임시 배치"
                     : picked
-                      ? "챔피언 선택 완료"
+                      ? player.positionSource === "estimated"
+                        ? `픽률 기반 추정 · 신뢰도 ${Math.round((player.confidence ?? 0) * 100)}%`
+                        : player.positionSource === "lcu"
+                          ? "클라이언트 포지션"
+                          : "포지션 정보 없음"
                       : "아직 선택되지 않음"}
                 </div>
               </div>
