@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import ChampIcon from "./ChampIcon";
 
 export type RoleId = "TOP" | "JUNGLE" | "MID" | "ADC" | "SUPPORT";
 
@@ -71,15 +72,16 @@ function getPickRecs(role: RoleId | null, excluded: Set<string>): RecSets {
 
 export default function RecommendPanel({
   draft,
-  myRole,
+  role,
+  auto,
+  onRoleChange,
 }: {
   draft: DraftLike | null;
-  myRole: RoleId | null; // bridge가 준 내 포지션 (없으면 null → 수동 선택)
+  role: RoleId | null; // 현재 내 포지션
+  auto: boolean; // true면 bridge가 자동 감지한 값
+  onRoleChange: (r: RoleId | "") => void; // 수동 선택
 }) {
-  const [manualRole, setManualRole] = useState<RoleId | "">("");
   const [tab, setTab] = useState<"auto" | "ban" | "pick">("auto");
-
-  const role = myRole ?? (manualRole || null);
 
   const bans = [...(draft?.myTeamBans ?? []), ...(draft?.theirTeamBans ?? [])];
   const picks = [...(draft?.myTeam ?? []), ...(draft?.theirTeam ?? [])]
@@ -109,14 +111,14 @@ export default function RecommendPanel({
 
         <div className="flex items-center gap-2 text-xs text-slate-400">
           내 포지션
-          {myRole ? (
+          {auto && role ? (
             <span className="rounded-md bg-emerald-400/15 px-2 py-1 font-semibold text-emerald-200">
-              {ROLE_LABEL[myRole]} · 자동 감지
+              {ROLE_LABEL[role]} · 자동 감지
             </span>
           ) : (
             <select
-              value={manualRole}
-              onChange={(e) => setManualRole(e.target.value as RoleId | "")}
+              value={role ?? ""}
+              onChange={(e) => onRoleChange(e.target.value as RoleId | "")}
               className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
             >
               <option value="">선택</option>
@@ -163,7 +165,10 @@ export default function RecommendPanel({
               return (
                 <div key={s.key} className={`rounded-xl border bg-slate-950/50 p-4 ${s.color}`}>
                   <div className="text-[11px] font-bold">{s.badge} · {s.label}</div>
-                  <div className="mt-2 text-lg font-black text-white">{top?.champion ?? "—"}</div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <ChampIcon name={top?.champion} size={48} />
+                    <div className="text-lg font-black text-white">{top?.champion ?? "—"}</div>
+                  </div>
                   <div className="mt-1 text-[11px] text-slate-400">{top?.reason ?? "후보 없음"}</div>
                   {top && <div className="mt-1 text-xs">{top.score.toFixed(1)}점</div>}
                 </div>
@@ -178,7 +183,10 @@ export default function RecommendPanel({
                 <div className="mb-1 text-[11px] text-slate-500">{s.label} 다음 후보</div>
                 {recs[s.key].slice(1).map((r) => (
                   <div key={r.champion} className="flex justify-between text-xs text-slate-300">
-                    <span>{r.champion}</span>
+                    <span className="flex items-center gap-1.5">
+                      <ChampIcon name={r.champion} size={20} />
+                      {r.champion}
+                    </span>
                     <span className="text-slate-500">{r.score.toFixed(1)}</span>
                   </div>
                 ))}
@@ -198,8 +206,13 @@ function BanCard({ tag, tagColor, champion, reason }: { tag: string; tagColor: s
   return (
     <div className="rounded-lg bg-slate-900 p-3">
       <div className={`text-[11px] font-bold ${tagColor}`}>{tag}</div>
-      <div className="text-sm font-semibold text-white">{champion}</div>
-      <div className="text-[11px] text-slate-400">{reason}</div>
+      <div className="mt-1 flex items-center gap-2">
+        <ChampIcon name={champion} size={40} />
+        <div>
+          <div className="text-sm font-semibold text-white">{champion}</div>
+          <div className="text-[11px] text-slate-400">{reason}</div>
+        </div>
+      </div>
     </div>
   );
 }
