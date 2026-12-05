@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import RecommendPanel from "./components/RecommendPanel";
 
 type Player = {
   champion: string;
@@ -17,6 +18,7 @@ type DraftData = {
   theirTeam?: Player[];
   myTeamBans?: string[];
   theirTeamBans?: string[];
+  myPosition?: string; // bridge.py가 내 포지션을 내려주면 자동 사용
 };
 
 type RoleId = "TOP" | "JUNGLE" | "MID" | "ADC" | "SUPPORT";
@@ -271,7 +273,7 @@ export default function Home() {
                 </p>
                 <h2 className="mt-2 text-xl font-bold">추천 픽</h2>
                 <p className="mt-1 text-sm text-slate-400">
-                  다음 선택에 도움이 될 후보와 추천 이유가 이곳에 표시됩니다.
+                  밴 추천과 픽 추천, 그리고 추천 이유가 이곳에 표시됩니다.
                 </p>
               </div>
 
@@ -280,27 +282,10 @@ export default function Home() {
               </span>
             </div>
 
-            <div className="mt-5 rounded-xl border border-dashed border-slate-700 bg-slate-950/50 p-5">
-              <div className="text-sm font-semibold text-slate-200">
-                추천 모델 연결 전
-              </div>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-400">
-                실시간 밴픽 정보는 연결되어 있지만, 추천 후보와 근거를 만들
-                모델/API는 아직 연결되지 않았습니다. 모델을 연결하면 이 영역에
-                추천 결과가 표시됩니다.
-              </p>
-            </div>
-
-            <div className="mt-4 grid gap-2 sm:grid-cols-3">
-              {["아군 조합 분석", "상대 픽 대응", "포지션별 후보"].map((item) => (
-                <div
-                  key={item}
-                  className="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-3 text-center text-xs text-slate-400"
-                >
-                  {item}
-                </div>
-              ))}
-            </div>
+            <RecommendPanel
+              draft={draft}
+              myRole={positionToRole(draft?.myPosition)}
+            />
           </section>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
