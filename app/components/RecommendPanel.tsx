@@ -26,11 +26,22 @@ type RoleRecommendations = {
   targetEnemy: { championId: number; champion: string; laneConfidence: number; positionSource: string } | null;
   items: RecItem[];
 };
+type CompositionWinProbability = {
+  available: boolean;
+  reason?: string;
+  teamWinProbability?: number;
+  opponentWinProbability?: number;
+  sideNeutral?: boolean;
+  interpretation?: string;
+  modelMetrics?: { roc_auc?: number; accuracy_at_0.5?: number; log_loss?: number } | null;
+  missingRoles?: Record<string, string[]>;
+};
 type ApiResponse = {
   available: boolean;
   message?: string;
   error?: string;
   recommendationsByRole?: Record<string, RoleRecommendations>;
+  compositionWinProbability?: CompositionWinProbability;
 };
 
 const ROLE_LABEL: Record<RoleId, string> = {
@@ -97,6 +108,7 @@ export default function RecommendPanel({
 
   const backendRole = role ? BACKEND_ROLE[role] : "";
   const roleResult = backendRole ? result?.recommendationsByRole?.[backendRole] : undefined;
+  const composition = result?.compositionWinProbability;
 
   return (
     <div className="mt-5 space-y-4">
@@ -125,6 +137,29 @@ export default function RecommendPanel({
           )}
         </div>
       </div>
+
+      <section className="rounded-xl border border-cyan-400/25 bg-cyan-950/15 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold tracking-[0.15em] text-cyan-300">FULL COMPOSITION · MATCH DNN</p>
+            <h4 className="mt-1 font-bold text-white">현재 조합 예상 승률</h4>
+          </div>
+          {composition?.available && typeof composition.teamWinProbability === "number" && (
+            <div className="text-right">
+              <div className="text-2xl font-extrabold text-cyan-200">{(composition.teamWinProbability * 100).toFixed(1)}%</div>
+              <div className="text-[11px] text-slate-400">아군 조합 · 진영 중립 추정</div>
+            </div>
+          )}
+        </div>
+        {composition?.available ? (
+          <p className="mt-2 text-xs text-slate-400">{composition.interpretation} 이 값은 완성된 양 팀 5개 포지션이 확인된 경우에만 표시됩니다.</p>
+        ) : (
+          <p className="mt-2 text-xs text-slate-400">{composition?.reason ?? "조합 승률 모델을 불러오는 중이거나 아직 드래프트 정보를 받지 못했습니다."}</p>
+        )}
+        {composition?.available && composition.modelMetrics?.roc_auc !== undefined && (
+          <p className="mt-1 text-[11px] text-amber-300">테스트 AUC {(composition.modelMetrics.roc_auc * 100).toFixed(1)}% — 현재 모델 성능은 참고 수준이므로 실제 승률 예측으로 단정하지 마세요.</p>
+        )}
+      </section>
 
       {!role ? (
         <p className="rounded-lg border border-slate-700 bg-slate-950/50 p-3 text-sm text-slate-400">먼저 내 포지션을 선택하세요.</p>
