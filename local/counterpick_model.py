@@ -115,77 +115,26 @@ class CounterpickRecommender:
                         self.name_by_id[int(champ_id)] = str(name)
                     except (TypeError, ValueError):
                         pass
-        # Normalize role values before deduplicating. For example, SUPPORT and
-        # UTILITY are the same role and must not create two rows for one game.
-        raw_positions = df["position"].fillna("").astype(str).str.strip().str.upper()
-        normalized_positions = raw_positions.map(ROLE_ALIASES)
-        unmapped_positions = sorted({
-            raw_positions.iloc[i]
-            for i, canonical in enumerate(normalized_positions)
-            if raw_positions.iloc[i] and pd.isna(canonical)
-        })
-        if unmapped_positions:
-            print(f"[역할 집계 경고] 매핑되지 않아 집계에서 제외한 position 값: {unmapped_positions}")
-
-        role_data = df.copy()
-        role_data["_normalized_position"] = normalized_positions
+        positions = df["position"].astype(str).str.upper().map(ROLE_ALIASES)
         for role in ROLES:
-            rows = role_data[role_data["_normalized_position"] == role].copy()
-            rows["match_id"] = rows["match_id"].fillna("").astype(str).str.strip()
+            rows = df[positions == role].drop_duplicates(["match_id", "position"]).copy()
             rows["blue_champion_id"] = pd.to_numeric(rows["blue_champion_id"], errors="coerce")
             rows["red_champion_id"] = pd.to_numeric(rows["red_champion_id"], errors="coerce")
             rows["blue_win"] = pd.to_numeric(rows["blue_win"], errors="coerce")
             rows = rows.dropna(subset=["blue_champion_id", "red_champion_id", "blue_win"])
-            rows = rows[rows["match_id"] != ""]
-
-            # One match should have one matchup row per normalized role.
-            # Collapse identical duplicates; fail on conflicting assignments.
-            duplicate_mask = rows.duplicated(["match_id", "_normalized_position"], keep=False)
-            if duplicate_mask.any():
-                duplicate_values = rows.loc[duplicate_mask].groupby(
-                    ["match_id", "_normalized_position"]
-                )[["blue_champion_id", "red_champion_id"]].nunique()
-                conflicting = duplicate_values[(duplicate_values > 1).any(axis=1)]
-                if not conflicting.empty:
-                    sample_ids = [key[0] for key in conflicting.index[:5]]
-                    raise ValueError(
-                        f"{role}에서 동일 match_id의 챔피언 배정이 다른 중복 행을 발견했습니다. "
-                        f"예시 match_id: {sample_ids}"
-                    )
-                rows = rows.drop_duplicates(
-                    ["match_id", "_normalized_position"], keep="first"
-                )
-
-            # roleGames is the number of DISTINCT matches for this champion-role.
-            # The two role slots remain the denominator for pick rate.
-            game_outcomes: dict[int, dict[str, float]] = {}
-            pick_counts: dict[int, int] = {}
+            counts: dict[int, int] = {}
+            wins: dict[int, int] = {}
             for _, row in rows.iterrows():
-                match_id = str(row["match_id"])
-                blue_id = int(row["blue_champion_id"])
-                red_id = int(row["red_champion_id"])
+                blue_id, red_id = int(row["blue_champion_id"]), int(row["red_champion_id"])
                 blue_won = int(row["blue_win"]) == 1
-                if blue_id == red_id:
-                    # A mirror matchup is one unique game for this champion.
-                    game_outcomes.setdefault(blue_id, {})[match_id] = 0.5
-                    pick_counts[blue_id] = pick_counts.get(blue_id, 0) + 2
-                else:
-                    game_outcomes.setdefault(blue_id, {})[match_id] = float(blue_won)
-                    game_outcomes.setdefault(red_id, {})[match_id] = float(not blue_won)
-                    pick_counts[blue_id] = pick_counts.get(blue_id, 0) + 1
-                    pick_counts[red_id] = pick_counts.get(red_id, 0) + 1
-
-            counts = {cid: len(outcomes) for cid, outcomes in game_outcomes.items()}
-            wins = {cid: sum(outcomes.values()) for cid, outcomes in game_outcomes.items()}
-            total_role_slots = 2 * rows["match_id"].nunique()
+                counts[blue_id] = counts.get(blue_id, 0) + 1
+                counts[red_id] = counts.get(red_id, 0) + 1
+                wins[blue_id] = wins.get(blue_id, 0) + int(blue_won)
+                wins[red_id] = wins.get(red_id, 0) + int(not blue_won)
+            total_role_slots = 2 * len(rows)
             self.counts[role] = counts
-            self.win_rates[role] = {
-                cid: wins[cid] / counts[cid] for cid in counts if counts[cid]
-            }
-            self.pick_rates[role] = {
-                cid: 100.0 * pick_counts[cid] / total_role_slots
-                for cid in pick_counts
-            } if total_role_slots else {}
+            self.win_rates[role] = {cid: wins.get(cid, 0) / n for cid, n in counts.items() if n}
+            self.pick_rates[role] = {cid: 100.0 * n / total_role_slots for cid, n in counts.items()} if total_role_slots else {}
 
         # Map readable ban names to IDs. Existing bridge returns ban names.
         self.id_by_name = {name.strip().casefold(): champ_id for champ_id, name in self.name_by_id.items()}
