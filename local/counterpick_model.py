@@ -53,7 +53,7 @@ class CounterpickRecommender:
 
     With no known side, the matchup score averages both blue/red orientations.
     """
-    def __init__(self, model_path: Path, matchup_csv: Path, min_role_games: int = 50,
+    def __init__(self, model_path: Path, matchup_csv: Path, min_role_games: int = 200,
                  max_safe_opponents: int = 30, top_k: int = 5,
                  match_model_path: Path | None = None):
         if not model_path.exists():
@@ -98,12 +98,14 @@ class CounterpickRecommender:
         self.top_k = top_k
 
         df = pd.read_csv(matchup_csv, encoding="utf-8-sig", usecols=lambda c: c in {
-            "position", "blue_champion_id", "blue_champion", "red_champion_id", "red_champion"
+            "match_id", "position", "blue_champion_id", "blue_champion", "red_champion_id", "red_champion", "blue_win"
         })
-        required = {"position", "blue_champion_id", "red_champion_id"}
+        required = {"match_id", "position", "blue_champion_id", "red_champion_id", "blue_win"}
         if not required.issubset(df.columns):
             raise ValueError(f"role_matchups.csv 필수 열 누락: {sorted(required - set(df.columns))}")
         self.counts: dict[str, dict[int, int]] = {role: {} for role in ROLES}
+        self.win_rates: dict[str, dict[int, float]] = {role: {} for role in ROLES}
+        self.pick_rates: dict[str, dict[int, float]] = {role: {} for role in ROLES}
         self.name_by_id: dict[int, str] = {}
         for side in ("blue", "red"):
             id_col, name_col = f"{side}_champion_id", f"{side}_champion"
@@ -115,13 +117,24 @@ class CounterpickRecommender:
                         pass
         positions = df["position"].astype(str).str.upper().map(ROLE_ALIASES)
         for role in ROLES:
-            rows = df[positions == role]
+            rows = df[positions == role].drop_duplicates(["match_id", "position"]).copy()
+            rows["blue_champion_id"] = pd.to_numeric(rows["blue_champion_id"], errors="coerce")
+            rows["red_champion_id"] = pd.to_numeric(rows["red_champion_id"], errors="coerce")
+            rows["blue_win"] = pd.to_numeric(rows["blue_win"], errors="coerce")
+            rows = rows.dropna(subset=["blue_champion_id", "red_champion_id", "blue_win"])
             counts: dict[int, int] = {}
-            for col in ("blue_champion_id", "red_champion_id"):
-                ids = pd.to_numeric(rows[col], errors="coerce").dropna().astype(int)
-                for champ_id, count in ids.value_counts().items():
-                    counts[int(champ_id)] = counts.get(int(champ_id), 0) + int(count)
+            wins: dict[int, int] = {}
+            for _, row in rows.iterrows():
+                blue_id, red_id = int(row["blue_champion_id"]), int(row["red_champion_id"])
+                blue_won = int(row["blue_win"]) == 1
+                counts[blue_id] = counts.get(blue_id, 0) + 1
+                counts[red_id] = counts.get(red_id, 0) + 1
+                wins[blue_id] = wins.get(blue_id, 0) + int(blue_won)
+                wins[red_id] = wins.get(red_id, 0) + int(not blue_won)
+            total_role_slots = 2 * len(rows)
             self.counts[role] = counts
+            self.win_rates[role] = {cid: wins.get(cid, 0) / n for cid, n in counts.items() if n}
+            self.pick_rates[role] = {cid: 100.0 * n / total_role_slots for cid, n in counts.items()} if total_role_slots else {}
 
         # Map readable ban names to IDs. Existing bridge returns ban names.
         self.id_by_name = {name.strip().casefold(): champ_id for champ_id, name in self.name_by_id.items()}
@@ -302,11 +315,28 @@ class CounterpickRecommender:
                     gold_diff = sum(margins[row_idx][j] * opponent_weights[j] for j in range(len(opponent_ids)))
                     why = (f"{target_payload['champion']} 상대 매치업 추정" if mode == "counter"
                            else f"이 포지션의 주요 상대 챔피언 {len(opponent_ids)}종 평균")
+                    role_games = int(counts[champ_id])
+                    pick_rate = float(self.pick_rates[role].get(champ_id, 0.0))
+                    win_rate = float(self.win_rates[role].get(champ_id, 0.0))
+                    tags: list[str] = []
+                    # Screenshot minimums used as transparent local-data thresholds:
+                    # honey = moderate pick rate below OP floor + win rate at honey floor;
+                    # OP = at/above OP group's minimum pick and win rates.
+                    if (role_games >= self.min_role_games and 3.57 <= pick_rate < 5.64
+                            and win_rate * 100.0 >= 50.50):
+                        tags.append("꿀챔")
+                    if (role_games >= self.min_role_games and pick_rate >= 5.64
+                            and win_rate * 100.0 >= 49.96):
+                        tags.append("OP챔")
                     ranked.append({
                         "championId": champ_id, "champion": self._name(champ_id),
                         "score": round(float(score), 4),
                         "expectedGoldDiff15": round(float(gold_diff)),
-                        "roleGames": int(counts[champ_id]), "reason": why,
+                        "roleGames": role_games,
+                        "pickRate": round(pick_rate, 2),
+                        "winRate": round(win_rate, 4),
+                        "tags": tags,
+                        "reason": why,
                     })
                 ranked.sort(key=lambda x: (x["score"], x["expectedGoldDiff15"], x["roleGames"]), reverse=True)
 
@@ -320,7 +350,6 @@ class CounterpickRecommender:
             "available": True,
             "model": "lane_dnn",
             "recommendationsByRole": by_role,
-            "compositionWinProbability": self.predict_team_composition(draft),
         }
         self._cache_key, self._cache_value = key, result
         return result
