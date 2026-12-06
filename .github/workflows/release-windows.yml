@@ -50,7 +50,7 @@ jobs:
             --collect-all pandas `
             --collect-all uvicorn `
             --collect-all fastapi `
-            --add-data "local/lolps_lane_pickrates.csv;local" `
+            --add-data "local/lolps_lane_pickrates.csv;." `
             --add-data "local/models/lane_dnn.pt;models" `
             --add-data "local/models/match_dnn.pt;models" `
             --add-data "data/role_matchups.csv;models" `
