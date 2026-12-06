@@ -19,7 +19,15 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 BASE_DIR = Path(__file__).resolve().parent
 LOCKFILE = Path(r"C:\Riot Games\League of Legends\lockfile")
 CSV_PATH = BASE_DIR / "lolps_lane_pickrates.csv"
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
+FRONTEND_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "FRONTEND_ORIGINS",
+        "https://lolrec.vercel.app,http://localhost:3000",
+    ).split(",")
+    if origin.strip()
+]
+
 
 if not CSV_PATH.exists():
     raise FileNotFoundError(
@@ -49,7 +57,7 @@ LCU_POSITION_TO_LANE = {
 app = FastAPI(title="LoLrec Local Bridge")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_ORIGIN],
+    allow_origins=FRONTEND_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET"],
     allow_headers=["*"],
@@ -112,7 +120,7 @@ def summarize_team(team):
             }
         )
         
-    return summarized
+    return summarized   
 
 
 def add_enemy_lane_estimates(enemy_team):
