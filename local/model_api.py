@@ -16,23 +16,17 @@ from counterpick_model import CounterpickRecommender  # noqa: E402
 
 LOCAL_DIR = Path(__file__).resolve().parent
 MODEL_PATH = Path(os.getenv("LANE_MODEL_PATH", str(LOCAL_DIR / "models" / "lane_dnn.pt")))
-MATCH_MODEL_PATH = Path(os.getenv("MATCH_MODEL_PATH", str(LOCAL_DIR / "models" / "match_dnn.pt")))
 MATCHUP_CSV = Path(os.getenv("ROLE_MATCHUPS_PATH", str(LOCAL_DIR / "role_matchups.csv")))
 
 try:
     RECOMMENDER: CounterpickRecommender | None = CounterpickRecommender(
         model_path=MODEL_PATH,
         matchup_csv=MATCHUP_CSV,
-        min_role_games=int(os.getenv("MIN_ROLE_GAMES", "50")),
+        min_role_games=int(os.getenv("MIN_ROLE_GAMES", "200")),
         top_k=int(os.getenv("RECOMMENDATION_TOP_K", "5")),
-        match_model_path=MATCH_MODEL_PATH,
     )
     MODEL_ERROR = ""
     print(f"[라인전 모델] 로드 완료: {MODEL_PATH}")
-    if RECOMMENDER.match_model is not None:
-        print(f"[조합 승률 모델] 로드 완료: {MATCH_MODEL_PATH}")
-    else:
-        print(f"[조합 승률 모델 사용 불가] {RECOMMENDER.match_model_error}")
 except Exception as exc:
     # Keep live LCU draft endpoints available if model files are not installed yet.
     RECOMMENDER = None
