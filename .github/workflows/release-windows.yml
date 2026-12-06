@@ -44,6 +44,7 @@ jobs:
             --hidden-import model_api `
             --hidden-import bridge `
             --hidden-import counterpick_model `
+            --hidden-import ban_recommender `
             --hidden-import lane_estimator `
             --collect-all torch `
             --collect-all pandas `
