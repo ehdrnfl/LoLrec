@@ -33,6 +33,8 @@ type DraftSlot = {
 };
 
 const BRIDGE_URL = "http://127.0.0.1:8787/api/draft";
+const INSTALLER_URL =
+  "https://github.com/ehdrnfl/LoLrec/releases/latest/download/LoLrecSetup.exe";
 
 const ROLES: { id: RoleId; label: string; sublabel: string }[] = [
   { id: "TOP", label: "TOP", sublabel: "탑" },
@@ -103,8 +105,7 @@ function TeamBoard({
   const accentText = accent === "blue" ? "text-sky-300" : "text-rose-300";
   const accentBorder =
     accent === "blue" ? "border-sky-500/30" : "border-rose-500/30";
-  const accentGlow =
-    accent === "blue" ? "bg-sky-400" : "bg-rose-400";
+  const accentGlow = accent === "blue" ? "bg-sky-400" : "bg-rose-400";
 
   return (
     <section className={`rounded-2xl border ${accentBorder} bg-slate-900/90 p-4`}>
@@ -193,11 +194,10 @@ export default function Home() {
 
   // 내 포지션: bridge가 주면 자동, 없으면 수동 선택
   const me = draft?.myTeam?.find(
-  (p) => p.cellId != null && p.cellId === draft?.localPlayerCellId
-);
-const autoRole = positionToRole(me?.position ?? draft?.myPosition);
-const myRole: RoleId | null = autoRole ?? (manualRole || null);
-
+    (p) => p.cellId != null && p.cellId === draft?.localPlayerCellId,
+  );
+  const autoRole = positionToRole(me?.position ?? draft?.myPosition);
+  const myRole: RoleId | null = autoRole ?? (manualRole || null);
 
   function toNames(players: Player[] = []) {
     const slots = makeSlots(players);
@@ -256,13 +256,21 @@ const myRole: RoleId | null = autoRole ?? (manualRole || null);
             </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                error ? "bg-amber-400" : "bg-emerald-400"
-              }`}
-            />
-            {error ? "연결 확인 필요" : "밴픽 데이터 연결"}
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={INSTALLER_URL}
+              className="rounded-full border border-indigo-400/40 bg-indigo-500/15 px-4 py-2 text-sm font-bold text-indigo-100 transition hover:bg-indigo-500/30"
+            >
+              앱 설치
+            </a>
+            <div className="flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  error ? "bg-amber-400" : "bg-emerald-400"
+                }`}
+              />
+              {error ? "연결 확인 필요" : "밴픽 데이터 연결"}
+            </div>
           </div>
         </header>
 
@@ -280,55 +288,54 @@ const myRole: RoleId | null = autoRole ?? (manualRole || null);
 
         <div className="grid gap-5 lg:grid-cols-[1.35fr_0.85fr]">
           <div className="space-y-5">
-          <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold tracking-[0.2em] text-slate-500">
-                  MAP VIEW
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold tracking-[0.2em] text-slate-500">
+                    MAP VIEW
+                  </p>
+                  <h2 className="mt-1 text-xl font-bold">라인별 챔피언</h2>
+                </div>
+                <p className="text-xs text-slate-400">
+                  내 포지션:{" "}
+                  <span className="font-bold text-amber-300">
+                    {myRole
+                      ? ROLES.find((r) => r.id === myRole)?.sublabel
+                      : "미선택"}
+                  </span>
                 </p>
-                <h2 className="mt-1 text-xl font-bold">라인별 챔피언</h2>
               </div>
-              <p className="text-xs text-slate-400">
-                내 포지션:{" "}
-                <span className="font-bold text-amber-300">
-                  {myRole
-                    ? ROLES.find((r) => r.id === myRole)?.sublabel
-                    : "미선택"}
+              <Minimap
+                blue={toNames(draft?.myTeam)}
+                red={toNames(draft?.theirTeam)}
+                myRole={myRole}
+              />
+            </section>
+
+            <section className="rounded-2xl border border-indigo-400/25 bg-gradient-to-br from-indigo-500/10 to-slate-900 p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold tracking-[0.2em] text-indigo-300">
+                    PICK ANALYSIS
+                  </p>
+                  <h2 className="mt-2 text-xl font-bold">추천 픽</h2>
+                  <p className="mt-1 text-sm text-slate-400">
+                    밴 추천과 픽 추천, 그리고 추천 이유가 이곳에 표시됩니다.
+                  </p>
+                </div>
+
+                <span className="rounded-full border border-indigo-300/20 bg-indigo-300/10 px-3 py-1.5 text-xs font-semibold text-indigo-200">
+                  {draft?.phase ?? "밴픽 대기"}
                 </span>
-              </p>
-            </div>
-            <Minimap
-              blue={toNames(draft?.myTeam)}
-              red={toNames(draft?.theirTeam)}
-              myRole={myRole}
-            />
-          </section>
-
-          <section className="rounded-2xl border border-indigo-400/25 bg-gradient-to-br from-indigo-500/10 to-slate-900 p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold tracking-[0.2em] text-indigo-300">
-                  PICK ANALYSIS
-                </p>
-                <h2 className="mt-2 text-xl font-bold">추천 픽</h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  밴 추천과 픽 추천, 그리고 추천 이유가 이곳에 표시됩니다.
-                </p>
               </div>
 
-              <span className="rounded-full border border-indigo-300/20 bg-indigo-300/10 px-3 py-1.5 text-xs font-semibold text-indigo-200">
-                {draft?.phase ?? "밴픽 대기"}
-              </span>
-            </div>
-
-            <RecommendPanel
-              draft={draft}
-              role={myRole}
-              auto={!!autoRole}
-              onRoleChange={setManualRole}
-            />
-          </section>
-
+              <RecommendPanel
+                draft={draft}
+                role={myRole}
+                auto={!!autoRole}
+                onRoleChange={setManualRole}
+              />
+            </section>
           </div>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">

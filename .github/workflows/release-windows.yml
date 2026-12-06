@@ -1,0 +1,69 @@
+name: Build and publish Windows installer
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Install Python dependencies (CPU-only PyTorch)
+        shell: pwsh
+        run: |
+          $requirements = Get-Content local/requirements.txt | Where-Object { $_ -notmatch '^\s*torch([<=>!~].*)?$' }
+          $requirements | Set-Content "$env:RUNNER_TEMP/requirements-no-torch.txt"
+          python -m pip install --upgrade pip
+          python -m pip install -r "$env:RUNNER_TEMP/requirements-no-torch.txt"
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install pyinstaller
+
+      - name: Package local API, models, and data
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --console `
+            --name LoLrecBridge `
+            --paths local `
+            --hidden-import model_api `
+            --hidden-import bridge `
+            --hidden-import counterpick_model `
+            --hidden-import lane_estimator `
+            --collect-all torch `
+            --collect-all pandas `
+            --collect-all uvicorn `
+            --collect-all fastapi `
+            --add-data "local/lolps_lane_pickrates.csv;local" `
+            --add-data "local/models/lane_dnn.pt;models" `
+            --add-data "local/models/match_dnn.pt;models" `
+            --add-data "data/role_matchups.csv;models" `
+            local/run_app.py
+
+      - name: Build single-file installer
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" local\LoLrecInstaller.iss'
+
+      - name: Publish installer to GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" dist/LoLrecSetup.exe `
+            --title "LoLrec $env:GITHUB_REF_NAME" `
+            --notes "Windows installer for LoLrec local bridge and recommendation models."
