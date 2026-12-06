@@ -16,7 +16,13 @@ from counterpick_model import CounterpickRecommender  # noqa: E402
 
 LOCAL_DIR = Path(__file__).resolve().parent
 MODEL_PATH = Path(os.getenv("LANE_MODEL_PATH", str(LOCAL_DIR / "models" / "lane_dnn.pt")))
-MATCHUP_CSV = Path(os.getenv("ROLE_MATCHUPS_PATH", str(LOCAL_DIR / "role_matchups.csv")))
+
+# Prefer the live collector output when this repo is nested beside LoLdata/data/output.
+# Fall back to the repo-local copy for the original GitHub layout.
+DEFAULT_MATCHUP_CSV = LOCAL_DIR.parent / "data" / "output" / "role_matchups.csv"
+if not DEFAULT_MATCHUP_CSV.is_file():
+    DEFAULT_MATCHUP_CSV = LOCAL_DIR / "role_matchups.csv"
+MATCHUP_CSV = Path(os.getenv("ROLE_MATCHUPS_PATH", str(DEFAULT_MATCHUP_CSV)))
 
 try:
     RECOMMENDER: CounterpickRecommender | None = CounterpickRecommender(
