@@ -22,7 +22,7 @@ REQUIRED = {"match_id", "position", "blue_champion_id", "red_champion_id", "blue
 
 
 class BanRecommender:
-    def __init__(self, matchup_csv: Path, min_games: int = 500, top_k: int = 5):
+    def __init__(self, matchup_csv: Path, min_games: int = 1000, top_k: int = 5):
         self.min_games = max(1, int(min_games))
         self.top_k = max(1, int(top_k))
         if not matchup_csv.is_file():
