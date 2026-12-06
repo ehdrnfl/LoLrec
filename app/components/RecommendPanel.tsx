@@ -1,74 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ChampIcon from "./ChampIcon";
 
 export type RoleId = "TOP" | "JUNGLE" | "MID" | "ADC" | "SUPPORT";
 
-type Rec = { champion: string; score: number; reason: string };
-type SetKey = "meta" | "safe" | "mine";
-type RecSets = Record<SetKey, Rec[]>;
-
+type Player = { champion: string; position: string; positionSource?: string; confidence?: number | null };
 type DraftLike = {
   inChampSelect: boolean;
-  myTeam?: { champion: string }[];
-  theirTeam?: { champion: string }[];
+  myTeam?: Player[];
+  theirTeam?: Player[];
   myTeamBans?: string[];
   theirTeamBans?: string[];
+};
+type RecItem = {
+  championId: number;
+  champion: string;
+  score: number;
+  expectedGoldDiff15: number;
+  roleGames: number;
+  reason: string;
+};
+type RoleRecommendations = {
+  mode: "counter" | "safe";
+  targetEnemy: { championId: number; champion: string; laneConfidence: number; positionSource: string } | null;
+  items: RecItem[];
+};
+type ApiResponse = {
+  available: boolean;
+  message?: string;
+  error?: string;
+  recommendationsByRole?: Record<string, RoleRecommendations>;
 };
 
 const ROLE_LABEL: Record<RoleId, string> = {
   TOP: "탑", JUNGLE: "정글", MID: "미드", ADC: "바텀", SUPPORT: "서포터",
 };
-
-// ===== 임시(placeholder) 데이터: 모델/통계 연결 전까지 사용 =====
-const MOCK_PICKS: RecSets = {
-  meta: [
-    { champion: "아리", score: 1.8, reason: "승률·픽률 종합 점수 상위" },
-    { champion: "오리아나", score: 1.5, reason: "승률·픽률 종합 점수 상위" },
-    { champion: "아지르", score: 1.2, reason: "승률·픽률 종합 점수 상위" },
-    { champion: "신드라", score: 1.0, reason: "승률·픽률 종합 점수 상위" },
-  ],
-  safe: [
-    { champion: "빅토르", score: 0.9, reason: "플레이 많음 · 라인전 편차 낮음" },
-    { champion: "라이즈", score: 0.7, reason: "플레이 많음 · 라인전 편차 낮음" },
-    { champion: "카시오페아", score: 0.5, reason: "플레이 많음 · 라인전 편차 낮음" },
-    { champion: "말파이트", score: 0.4, reason: "플레이 많음 · 라인전 편차 낮음" },
-  ],
-  mine: [
-    { champion: "야스오", score: 1.1, reason: "내 최다 플레이 · 승률 높음" },
-    { champion: "요네", score: 0.8, reason: "내 최다 플레이 · 승률 높음" },
-    { champion: "제드", score: 0.6, reason: "내 최다 플레이 · 승률 높음" },
-    { champion: "탈론", score: 0.5, reason: "내 최다 플레이 · 승률 높음" },
-  ],
+const BACKEND_ROLE: Record<RoleId, string> = {
+  TOP: "TOP", JUNGLE: "JUNGLE", MID: "MIDDLE", ADC: "BOTTOM", SUPPORT: "UTILITY",
 };
-
-// 밴 라인업 3개: 각 라인업 = 메타 밴 1 + 내 개인 밴 1
-const MOCK_BANS = [
-  { meta: { champion: "제드", reason: "메타 점수 1위" }, mine: { champion: "아칼리", reason: "내 라인전 승률이 가장 낮은 상대" } },
-  { meta: { champion: "야스오", reason: "메타 점수 2위" }, mine: { champion: "카타리나", reason: "내 라인전 승률 낮은 상대 2위" } },
-  { meta: { champion: "신드라", reason: "메타 점수 3위" }, mine: { champion: "르블랑", reason: "내 라인전 승률 낮은 상대 3위" } },
-];
-
-const SETS: { key: SetKey; label: string; badge: string; color: string }[] = [
-  { key: "meta", label: "메타픽", badge: "1순위", color: "border-violet-400/40 text-violet-300" },
-  { key: "safe", label: "무난한 픽", badge: "2순위", color: "border-slate-400/40 text-slate-300" },
-  { key: "mine", label: "내가 선호하는 픽", badge: "3순위", color: "border-emerald-400/40 text-emerald-300" },
-];
-
-// TODO: 모델 연결 시 이 함수만 실제 점수 계산(lib/recommend.ts)으로 교체
-function getPickRecs(role: RoleId | null, excluded: Set<string>): RecSets {
-  void role;
-  const out = {} as RecSets;
-  const used = new Set<string>(); // 세트 간 중복 방지 (메타 → 무난 → 선호 순)
-  for (const s of SETS) {
-    out[s.key] = MOCK_PICKS[s.key]
-      .filter((r) => !excluded.has(r.champion) && !used.has(r.champion))
-      .slice(0, 3);
-    out[s.key].forEach((r) => used.add(r.champion));
-  }
-  return out;
-}
+const RECOMMENDATIONS_URL = "http://127.0.0.1:8787/api/recommendations";
 
 export default function RecommendPanel({
   draft,
@@ -77,38 +48,63 @@ export default function RecommendPanel({
   onRoleChange,
 }: {
   draft: DraftLike | null;
-  role: RoleId | null; // 현재 내 포지션
-  auto: boolean; // true면 bridge가 자동 감지한 값
-  onRoleChange: (r: RoleId | "") => void; // 수동 선택
+  role: RoleId | null;
+  auto: boolean;
+  onRoleChange: (r: RoleId | "") => void;
 }) {
-  const [tab, setTab] = useState<"auto" | "ban" | "pick">("auto");
+  const [result, setResult] = useState<ApiResponse | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const bans = [...(draft?.myTeamBans ?? []), ...(draft?.theirTeamBans ?? [])];
-  const picks = [...(draft?.myTeam ?? []), ...(draft?.theirTeam ?? [])]
-    .map((p) => p.champion)
-    .filter((c) => c && c !== "미선택");
+  // Only refresh when picks/bans actually change; the draft page polls more often.
+  const draftKey = JSON.stringify({
+    active: draft?.inChampSelect,
+    blue: draft?.myTeam?.map((p) => [p.champion, p.position, p.positionSource]),
+    red: draft?.theirTeam?.map((p) => [p.champion, p.position, p.positionSource]),
+    bans: [draft?.myTeamBans, draft?.theirTeamBans],
+  });
 
-  // 자동 모드: 밴이 10개 미만이면 밴 단계, 그 이후는 픽 단계
-  const mode = tab === "auto" ? (bans.length < 10 ? "ban" : "pick") : tab;
-  const recs = getPickRecs(role, new Set([...bans, ...picks]));
+  useEffect(() => {
+    if (!draft?.inChampSelect) {
+      setResult(null);
+      setError("");
+      return;
+    }
+    let active = true;
+    async function refresh() {
+      try {
+        setLoading(true);
+        const response = await fetch(RECOMMENDATIONS_URL, { cache: "no-store" });
+        const data = (await response.json()) as ApiResponse;
+        if (!response.ok) throw new Error(data.error ?? data.message ?? "추천 API 응답 오류");
+        if (active) {
+          setResult(data);
+          setError(data.available ? "" : (data.error ?? data.message ?? "추천 결과를 아직 사용할 수 없습니다."));
+        }
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "로컬 추천 서버에 연결할 수 없습니다.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [draft?.inChampSelect, draftKey]);
+
+  const backendRole = role ? BACKEND_ROLE[role] : "";
+  const roleResult = backendRole ? result?.recommendationsByRole?.[backendRole] : undefined;
 
   return (
     <div className="mt-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1 rounded-lg bg-slate-950/60 p-1 text-xs">
-          {([["auto", "자동"], ["ban", "밴 추천"], ["pick", "픽 추천"]] as const).map(([k, l]) => (
-            <button
-              key={k}
-              onClick={() => setTab(k)}
-              className={`rounded-md px-3 py-1.5 font-semibold ${
-                tab === k ? "bg-indigo-500 text-white" : "text-slate-400"
-              }`}
-            >
-              {l}
-            </button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold tracking-[0.2em] text-indigo-300">PICK ANALYSIS · DNN</p>
+          <h3 className="mt-1 text-lg font-bold text-white">모델 픽 추천</h3>
         </div>
-
         <div className="flex items-center gap-2 text-xs text-slate-400">
           내 포지션
           {auto && role ? (
@@ -130,89 +126,45 @@ export default function RecommendPanel({
         </div>
       </div>
 
-      <p className="text-[11px] text-amber-300">
-        ※ placeholder 데이터입니다 (추천 모델 연결 전)
-      </p>
-
-      {mode === "ban" ? (
-        <div className="space-y-3">
-          <div className="text-sm font-bold text-white">밴 추천 라인업 3개</div>
-          {MOCK_BANS.filter(
-            (l) => !bans.includes(l.meta.champion) && !bans.includes(l.mine.champion)
-          ).map((l, i) => (
-            <div key={i} className="rounded-xl border border-rose-400/30 bg-slate-950/50 p-4">
-              <div className="mb-2 text-xs font-bold text-rose-300">라인업 {i + 1}</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <BanCard tag="메타 밴" tagColor="text-violet-300" {...l.meta} />
-                <BanCard tag="내 맞춤 밴" tagColor="text-emerald-300" {...l.mine} />
-              </div>
-            </div>
-          ))}
-          <p className="text-[11px] text-slate-500">
-            메타 7 : 개인 데이터 3 비중으로 계산된 추천입니다.
-          </p>
-        </div>
+      {!role ? (
+        <p className="rounded-lg border border-slate-700 bg-slate-950/50 p-3 text-sm text-slate-400">먼저 내 포지션을 선택하세요.</p>
+      ) : error ? (
+        <p className="rounded-lg border border-amber-700/40 bg-amber-950/20 p-3 text-sm text-amber-200">{error}</p>
+      ) : !roleResult ? (
+        <p className="rounded-lg border border-slate-700 bg-slate-950/50 p-3 text-sm text-slate-400">{loading ? "추천을 계산 중입니다…" : "현재 포지션의 추천을 기다리는 중입니다."}</p>
       ) : (
-        <div className="space-y-3">
-          <div className="text-sm font-bold text-white">
-            {role ? `${ROLE_LABEL[role]} 픽 추천` : "픽 추천 (포지션을 선택하세요)"}
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-white">
+              {ROLE_LABEL[role]} {roleResult.mode === "counter" ? "카운터 후보" : "선픽 안정 후보"}
+            </p>
+            <span className="rounded-full border border-slate-700 px-2 py-1 text-[11px] text-slate-400">
+              {roleResult.mode === "counter"
+                ? `상대 ${roleResult.targetEnemy?.champion ?? "픽"} 기준 · 라인 신뢰도 ${Math.round((roleResult.targetEnemy?.laneConfidence ?? 0) * 100)}%`
+                : "해당 라인의 주요 상대 챔피언 평균"}
+            </span>
           </div>
-
-          {/* 세트별 1위 = 최종 추천 3개 */}
           <div className="grid gap-2 sm:grid-cols-3">
-            {SETS.map((s) => {
-              const top = recs[s.key][0];
-              return (
-                <div key={s.key} className={`rounded-xl border bg-slate-950/50 p-4 ${s.color}`}>
-                  <div className="text-[11px] font-bold">{s.badge} · {s.label}</div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <ChampIcon name={top?.champion} size={48} />
-                    <div className="text-lg font-black text-white">{top?.champion ?? "—"}</div>
+            {roleResult.items.slice(0, 3).map((item, index) => (
+              <article key={item.championId} className="rounded-xl border border-indigo-400/25 bg-slate-950/60 p-3">
+                <div className="text-[11px] font-bold text-indigo-300">추천 {index + 1}</div>
+                <div className="mt-2 flex items-center gap-2">
+                  <ChampIcon name={item.champion} size={42} />
+                  <div className="min-w-0">
+                    <div className="truncate font-bold text-white">{item.champion}</div>
+                    <div className="text-xs text-emerald-300">라인 우위 추정 {(item.score * 100).toFixed(1)}%</div>
                   </div>
-                  <div className="mt-1 text-[11px] text-slate-400">{top?.reason ?? "후보 없음"}</div>
-                  {top && <div className="mt-1 text-xs">{top.score.toFixed(1)}점</div>}
                 </div>
-              );
-            })}
-          </div>
-
-          {/* 각 세트의 2~3위 후보 */}
-          <div className="grid gap-2 sm:grid-cols-3">
-            {SETS.map((s) => (
-              <div key={s.key} className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-                <div className="mb-1 text-[11px] text-slate-500">{s.label} 다음 후보</div>
-                {recs[s.key].slice(1).map((r) => (
-                  <div key={r.champion} className="flex justify-between text-xs text-slate-300">
-                    <span className="flex items-center gap-1.5">
-                      <ChampIcon name={r.champion} size={20} />
-                      {r.champion}
-                    </span>
-                    <span className="text-slate-500">{r.score.toFixed(1)}</span>
-                  </div>
-                ))}
-              </div>
+                <div className="mt-2 text-[11px] text-slate-400">예상 15분 골드 차 {item.expectedGoldDiff15.toLocaleString()} · 포지션 표본 {item.roleGames.toLocaleString()}경기</div>
+              </article>
             ))}
           </div>
-          <p className="text-[11px] text-slate-500">
-            상대 픽이 확정될 때마다 상성에 따라 점수가 갱신됩니다 (모델 연결 후).
-          </p>
-        </div>
+          {roleResult.items.length === 0 && (
+            <p className="text-sm text-slate-400">현재 조건에서 추천 후보가 없습니다. 모델 파일과 역할별 학습 CSV를 확인하세요.</p>
+          )}
+          <p className="text-[11px] text-slate-500">점수는 학습 데이터 기반의 후보 순위 참고값이며 승리를 보장하지 않습니다. 밴 추천은 아직 연결되지 않았습니다.</p>
+        </>
       )}
-    </div>
-  );
-}
-
-function BanCard({ tag, tagColor, champion, reason }: { tag: string; tagColor: string; champion: string; reason: string }) {
-  return (
-    <div className="rounded-lg bg-slate-900 p-3">
-      <div className={`text-[11px] font-bold ${tagColor}`}>{tag}</div>
-      <div className="mt-1 flex items-center gap-2">
-        <ChampIcon name={champion} size={40} />
-        <div>
-          <div className="text-sm font-semibold text-white">{champion}</div>
-          <div className="text-[11px] text-slate-400">{reason}</div>
-        </div>
-      </div>
     </div>
   );
 }
