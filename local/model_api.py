@@ -1,8 +1,4 @@
-"""Local API for LoLrec lane, composition, and ban recommendations.
-
-Run from the repository root with:
-    python -m uvicorn model_api:app --app-dir local --host 127.0.0.1 --port 8787
-"""
+"""Local API for LoLrec lane, composition, and role-specific ban recommendations."""
 from __future__ import annotations
 
 import os
@@ -10,14 +6,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-# Import the existing LCU bridge and extend its FastAPI app.
 from bridge import app, get_draft  # noqa: E402
 from counterpick_model import CounterpickRecommender  # noqa: E402
 from ban_recommender import BanRecommender  # noqa: E402
 
 LOCAL_DIR = Path(__file__).resolve().parent
-
-# Lane and composition models are stored in local/models in the repository.
 MODEL_PATH = Path(
     os.getenv("LANE_MODEL_PATH", str(LOCAL_DIR / "models" / "lane_dnn.pt"))
 )
@@ -25,8 +18,6 @@ MATCH_MODEL_PATH = Path(
     os.getenv("MATCH_MODEL_PATH", str(LOCAL_DIR / "models" / "match_dnn.pt"))
 )
 
-# Prefer the live collector output when this repo is nested beside LoLdata/data/output.
-# Fall back to the repository-local copy for the GitHub layout.
 DEFAULT_MATCHUP_CSV = LOCAL_DIR.parent / "data" / "output" / "role_matchups.csv"
 if not DEFAULT_MATCHUP_CSV.is_file():
     DEFAULT_MATCHUP_CSV = LOCAL_DIR.parent / "data" / "role_matchups.csv"
@@ -47,10 +38,7 @@ try:
     if RECOMMENDER.match_model is not None:
         print(f"[조합 승률 모델] 로드 완료: {MATCH_MODEL_PATH}")
     else:
-        print(
-            "[조합 승률 모델 사용 불가] "
-            f"{RECOMMENDER.match_model_error or '모델을 불러오지 못했습니다.'}"
-        )
+        print(f"[조합 승률 모델 사용 불가] {RECOMMENDER.match_model_error}")
 except Exception as exc:
     RECOMMENDER = None
     MODEL_ERROR = str(exc)
@@ -71,8 +59,8 @@ except Exception as exc:
 
 
 @app.get("/api/recommendations")
-def get_recommendations():
-    """Return draft-based pick, composition-win, and ban recommendations."""
+def get_recommendations(role: str | None = None):
+    """Return pick, composition-win, and selected-role ban recommendations."""
     try:
         draft = get_draft()
     except HTTPException as exc:
@@ -90,13 +78,9 @@ def get_recommendations():
         }
 
     result: dict[str, object] = {"available": True}
-
     if RECOMMENDER is not None:
         result.update(RECOMMENDER.recommend_all(draft))
-        # The model only returns a probability when both teams have all five roles.
-        result["compositionWinProbability"] = RECOMMENDER.predict_team_composition(
-            draft
-        )
+        result["compositionWinProbability"] = RECOMMENDER.predict_team_composition(draft)
     else:
         result["recommendationError"] = MODEL_ERROR or "픽 추천 모델을 불러오지 못했습니다."
         result["compositionWinProbability"] = {
@@ -105,7 +89,7 @@ def get_recommendations():
         }
 
     if BAN_RECOMMENDER is not None:
-        result["banRecommendations"] = BAN_RECOMMENDER.recommend(draft)
+        result["banRecommendations"] = BAN_RECOMMENDER.recommend(draft, role=role)
     else:
         result["banRecommendations"] = {
             "available": False,

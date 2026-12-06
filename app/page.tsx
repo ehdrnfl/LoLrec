@@ -336,7 +336,7 @@ export default function Home() {
                 auto={!!autoRole}
                 onRoleChange={setManualRole}
               />
-              <BanPanel active={!!draft?.inChampSelect} />
+              <BanPanel active={!!draft?.inChampSelect} role={myRole} />
             </section>
           </div>
 
