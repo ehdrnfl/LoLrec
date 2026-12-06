@@ -108,8 +108,10 @@ def summarize_team(team):
                 "positionSource": "lcu" if normalized_position else "unknown",
                 "confidence": 1.0 if normalized_position else None,
                 "_fixedLane": LCU_POSITION_TO_LANE.get(str(raw_position).strip().lower()),
+                "cellId": player.get("cellId"),
             }
         )
+        
     return summarized
 
 
@@ -237,6 +239,8 @@ def get_draft():
                 "inChampSelect": False,
                 "message": "현재 챔피언 선택 세션이 없습니다.",
             }
+            
+
 
         response.raise_for_status()
         data = response.json()
@@ -255,6 +259,7 @@ def get_draft():
         return {
             "inChampSelect": True,
             "phase": timer.get("phase", "단계 정보 없음"),
+            "localPlayerCellId": data.get("localPlayerCellId"),
             "myTeam": my_team,
             "theirTeam": enemy_team,
             "myTeamBans": ban_lists["myTeamBans"],
