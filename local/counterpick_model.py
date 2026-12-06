@@ -32,13 +32,30 @@ class LaneDNN(nn.Module):
         return self.net(torch.cat([b, r, b - r, b * r, self.role(role)], dim=1))
 
 
+class MatchDNN(nn.Module):
+    """Exact architecture used by train_dnn.py for the final-win model."""
+    def __init__(self, n_champions: int, emb: int = 32):
+        super().__init__()
+        self.champ = nn.Embedding(n_champions, emb, padding_idx=0)
+        self.net = nn.Sequential(
+            nn.Linear(emb * 20, 256), nn.ReLU(), nn.Dropout(0.25),
+            nn.Linear(256, 128), nn.ReLU(), nn.Dropout(0.15), nn.Linear(128, 1),
+        )
+
+    def forward(self, blue: torch.Tensor, red: torch.Tensor) -> torch.Tensor:
+        b, r = self.champ(blue), self.champ(red)
+        x = torch.cat([b, r, b - r, b * r], dim=2).flatten(start_dim=1)
+        return self.net(x).squeeze(1)
+
+
 class CounterpickRecommender:
     """Ranks counterpicks when an enemy lane is known; otherwise ranks safer blind picks.
 
     With no known side, the matchup score averages both blue/red orientations.
     """
     def __init__(self, model_path: Path, matchup_csv: Path, min_role_games: int = 50,
-                 max_safe_opponents: int = 30, top_k: int = 5):
+                 max_safe_opponents: int = 30, top_k: int = 5,
+                 match_model_path: Path | None = None):
         if not model_path.exists():
             raise FileNotFoundError(f"학습 모델 파일을 찾지 못했습니다: {model_path}")
         if not matchup_csv.exists():
@@ -55,6 +72,27 @@ class CounterpickRecommender:
         self.model = LaneDNN(len(self.champion_vocab) + 1, n_roles=len(self.role_vocab))
         self.model.load_state_dict(checkpoint["model_state"])
         self.model.eval()
+        self.match_model = None
+        self.match_vocab: dict[str, int] = {}
+        self.match_metrics: dict[str, Any] | None = None
+        self.match_roles = list(ROLES)
+        self.match_model_error = ""
+        if match_model_path is not None and match_model_path.exists():
+            try:
+                try:
+                    match_checkpoint = torch.load(match_model_path, map_location="cpu", weights_only=False)
+                except TypeError:
+                    match_checkpoint = torch.load(match_model_path, map_location="cpu")
+                self.match_vocab = {str(k): int(v) for k, v in match_checkpoint["champion_vocab"].items()}
+                self.match_roles = list(match_checkpoint.get("input_roles_order", ROLES))
+                self.match_metrics = match_checkpoint.get("metrics")
+                self.match_model = MatchDNN(len(self.match_vocab) + 1)
+                self.match_model.load_state_dict(match_checkpoint["model_state"])
+                self.match_model.eval()
+            except Exception as exc:
+                self.match_model_error = str(exc)
+        elif match_model_path is not None:
+            self.match_model_error = f"조합 승률 모델 파일이 없습니다: {match_model_path}"
         self.min_role_games = min_role_games
         self.max_safe_opponents = max_safe_opponents
         self.top_k = top_k
@@ -161,6 +199,67 @@ class CounterpickRecommender:
         bans = tuple(sorted(str(x) for key in ("myTeamBans", "theirTeamBans") for x in draft.get(key, []) or []))
         return tuple(state), bans
 
+    def predict_team_composition(self, draft: dict[str, Any]) -> dict[str, Any]:
+        """Predict local-team win probability only when both five-role lineups are known.
+
+        LCU bridge currently does not provide which side is blue. Score both possible
+        side assignments and average them, so the displayed estimate is side-neutral.
+        """
+        if self.match_model is None:
+            return {"available": False, "reason": self.match_model_error or "match_dnn.pt를 불러오지 못했습니다."}
+
+        sides: dict[str, dict[str, int]] = {"myTeam": {}, "theirTeam": {}}
+        for team_key in ("myTeam", "theirTeam"):
+            for player in draft.get(team_key, []) or []:
+                champ_id = self._id(player)
+                role = self._role(player)
+                if champ_id <= 0 or role is None:
+                    continue
+                # Skip ambiguous duplicate role assignments rather than silently overwrite.
+                if role in sides[team_key] and sides[team_key][role] != champ_id:
+                    return {"available": False, "reason": f"{team_key}의 {role} 포지션이 중복되어 조합을 확정할 수 없습니다."}
+                sides[team_key][role] = champ_id
+
+        missing = {team: [r for r in ROLES if r not in lineup] for team, lineup in sides.items()}
+        if any(missing.values()):
+            return {
+                "available": False,
+                "reason": "양 팀 5개 포지션의 챔피언이 모두 확인되면 조합 승률을 계산합니다.",
+                "missingRoles": missing,
+            }
+
+        unknown = [champ_id for lineup in sides.values() for champ_id in lineup.values()
+                   if str(champ_id) not in self.match_vocab]
+        if unknown:
+            return {"available": False, "reason": f"학습 사전에 없는 챔피언 ID가 있습니다: {sorted(set(unknown))}"}
+
+        role_order = self.match_roles
+        my_ids = [sides["myTeam"][role] for role in role_order]
+        enemy_ids = [sides["theirTeam"][role] for role in role_order]
+        my_encoded = [self.match_vocab[str(x)] for x in my_ids]
+        enemy_encoded = [self.match_vocab[str(x)] for x in enemy_ids]
+        my_as_blue = torch.tensor([my_encoded], dtype=torch.long)
+        enemy_as_blue = torch.tensor([enemy_encoded], dtype=torch.long)
+        enemy_as_red = torch.tensor([enemy_encoded], dtype=torch.long)
+        my_as_red = torch.tensor([my_encoded], dtype=torch.long)
+        with torch.inference_mode():
+            p_my_blue = float(torch.sigmoid(self.match_model(my_as_blue, enemy_as_red))[0].item())
+            p_enemy_blue = float(torch.sigmoid(self.match_model(enemy_as_blue, my_as_red))[0].item())
+        local_prob = (p_my_blue + (1.0 - p_enemy_blue)) / 2.0
+        return {
+            "available": True,
+            "model": "match_dnn",
+            "teamWinProbability": round(local_prob, 4),
+            "opponentWinProbability": round(1.0 - local_prob, 4),
+            "sideNeutral": True,
+            "interpretation": "블루/레드 진영을 알 수 없어 양쪽 진영 예측을 평균한 값입니다.",
+            "modelMetrics": getattr(self, "match_metrics", None),
+            "lineups": {
+                "myTeam": {role: {"championId": sides["myTeam"][role], "champion": self._name(sides["myTeam"][role])} for role in ROLES},
+                "theirTeam": {role: {"championId": sides["theirTeam"][role], "champion": self._name(sides["theirTeam"][role])} for role in ROLES},
+            },
+        }
+
     def recommend_all(self, draft: dict[str, Any]) -> dict[str, Any]:
         key = self._signature(draft)
         if key == self._cache_key and self._cache_value is not None:
@@ -217,6 +316,11 @@ class CounterpickRecommender:
                 "items": ranked[:self.top_k],
             }
 
-        result = {"available": True, "model": "lane_dnn", "recommendationsByRole": by_role}
+        result = {
+            "available": True,
+            "model": "lane_dnn",
+            "recommendationsByRole": by_role,
+            "compositionWinProbability": self.predict_team_composition(draft),
+        }
         self._cache_key, self._cache_value = key, result
         return result
