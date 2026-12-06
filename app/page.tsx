@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import RecommendPanel from "./components/RecommendPanel";
 import ChampIcon from "./components/ChampIcon";
 import Minimap from "./components/Minimap";
+import BanPanel from "./components/BanPanel";
 
 type Player = {
   champion: string;
@@ -335,6 +336,7 @@ export default function Home() {
                 auto={!!autoRole}
                 onRoleChange={setManualRole}
               />
+              <BanPanel active={!!draft?.inChampSelect} />
             </section>
           </div>
 

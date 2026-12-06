@@ -201,7 +201,7 @@ export default function RecommendPanel({
           {roleResult.items.length === 0 && (
             <p className="text-sm text-slate-400">현재 조건에서 추천 후보가 없습니다. 모델 파일과 역할별 학습 CSV를 확인하세요.</p>
           )}
-          <p className="text-[11px] text-slate-500">점수는 학습 데이터 기반의 후보 순위 참고값이며 승리를 보장하지 않습니다. 밴 추천은 아직 연결되지 않았습니다.</p>
+          <p className="text-[11px] text-slate-500">점수는 학습 데이터 기반의 후보 순위 참고값이며 승리를 보장하지 않습니다.</p>
         </>
       )}
     </div>
