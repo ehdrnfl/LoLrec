@@ -228,7 +228,7 @@ export default function Home() {
         }
       } catch {
         if (active) {
-          setError("로컬 브리지에 연결할 수 없습니다.");
+          setError("LoLrec 앱에 연결되지 않았어요.");
         }
       }
     }
@@ -276,7 +276,7 @@ export default function Home() {
 
         {error && (
           <div className="mb-5 rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">
-            {error} `bridge.py`가 실행 중인지 확인해 주세요.
+            {error} LoLrec 앱을 실행한 뒤 이 페이지를 새로고침해 주세요. 아직 설치 전이라면 위의 '앱 설치' 버튼을 눌러 주세요.
           </div>
         )}
 
