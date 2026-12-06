@@ -33,7 +33,11 @@ type CompositionWinProbability = {
   opponentWinProbability?: number;
   sideNeutral?: boolean;
   interpretation?: string;
-  modelMetrics?: { roc_auc?: number; accuracy_at_0.5?: number; log_loss?: number } | null;
+  modelMetrics?: {
+    roc_auc?: number;
+    "accuracy_at_0.5"?: number;
+    log_loss?: number;
+  } | null;
   missingRoles?: Record<string, string[]>;
 };
 type ApiResponse = {
