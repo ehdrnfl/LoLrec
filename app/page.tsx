@@ -10,12 +10,14 @@ type Player = {
   position: string;
   positionSource?: "lcu" | "estimated" | "unknown";
   confidence?: number | null;
+  cellId?: number | null;
 };
 
 type DraftData = {
   inChampSelect: boolean;
   message?: string;
   phase?: string;
+  localPlayerCellId?: number | null;
   myTeam?: Player[];
   theirTeam?: Player[];
   myTeamBans?: string[];
@@ -190,8 +192,12 @@ export default function Home() {
   const [manualRole, setManualRole] = useState<RoleId | "">("");
 
   // 내 포지션: bridge가 주면 자동, 없으면 수동 선택
-  const autoRole = positionToRole(draft?.myPosition);
-  const myRole: RoleId | null = autoRole ?? (manualRole || null);
+  const me = draft?.myTeam?.find(
+  (p) => p.cellId != null && p.cellId === draft?.localPlayerCellId
+);
+const autoRole = positionToRole(me?.position ?? draft?.myPosition);
+const myRole: RoleId | null = autoRole ?? (manualRole || null);
+
 
   function toNames(players: Player[] = []) {
     const slots = makeSlots(players);
