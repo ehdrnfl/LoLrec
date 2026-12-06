@@ -158,7 +158,12 @@ export default function RecommendPanel({
         {composition?.available ? (
           <p className="mt-2 text-xs text-slate-400">{composition.interpretation} 이 값은 완성된 양 팀 5개 포지션이 확인된 경우에만 표시됩니다.</p>
         ) : (
-          <p className="mt-2 text-xs text-slate-400">{composition?.reason ?? "조합 승률 모델을 불러오는 중이거나 아직 드래프트 정보를 받지 못했습니다."}</p>
+          <p className="mt-2 text-xs text-slate-400">{composition?.reason ??
+              (result
+              ? "조합 승률 정보가 앱에서 오지 않았어요. LoLrec 앱을 최신 버전으로 업데이트하고 다시 실행해 주세요."
+              : draft?.inChampSelect
+                ? "현재 조합 정보를 불러오고 있어요."
+                  : "밴픽창에 들어가면 조합 승률을 확인할 수 있어요.")}</p>
         )}
         {composition?.available && composition.modelMetrics?.roc_auc !== undefined && (
           <p className="mt-1 text-[11px] text-amber-300">테스트 AUC {(composition.modelMetrics.roc_auc * 100).toFixed(1)}% — 현재 모델 성능은 참고 수준이므로 실제 승률 예측으로 단정하지 마세요.</p>
