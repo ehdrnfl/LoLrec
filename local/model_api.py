@@ -13,6 +13,7 @@ from fastapi import HTTPException
 # Import the existing LCU bridge and extend its same FastAPI app.
 from bridge import app, get_draft  # noqa: E402
 from counterpick_model import CounterpickRecommender  # noqa: E402
+from ban_recommender import BanRecommender  # noqa: E402
 
 LOCAL_DIR = Path(__file__).resolve().parent
 MODEL_PATH = Path(os.getenv("LANE_MODEL_PATH", str(LOCAL_DIR / "models" / "lane_dnn.pt")))
@@ -34,15 +35,27 @@ try:
     MODEL_ERROR = ""
     print(f"[라인전 모델] 로드 완료: {MODEL_PATH}")
 except Exception as exc:
-    # Keep live LCU draft endpoints available if model files are not installed yet.
     RECOMMENDER = None
     MODEL_ERROR = str(exc)
     print(f"[추천 모델 사용 불가] {MODEL_ERROR}")
 
+try:
+    BAN_RECOMMENDER: BanRecommender | None = BanRecommender(
+        matchup_csv=MATCHUP_CSV,
+        min_games=int(os.getenv("MIN_BAN_GAMES", "1000")),
+        top_k=int(os.getenv("BAN_RECOMMENDATION_TOP_K", "5")),
+    )
+    BAN_ERROR = ""
+    print(f"[밴 추천] 데이터 로드 완료: {MATCHUP_CSV}")
+except Exception as exc:
+    BAN_RECOMMENDER = None
+    BAN_ERROR = str(exc)
+    print(f"[밴 추천 사용 불가] {BAN_ERROR}")
+
 
 @app.get("/api/recommendations")
 def get_recommendations():
-    """Return per-role counterpicks or blind-pick scores from the current LCU draft."""
+    """Return per-role counterpicks and ban targets from the current LCU draft."""
     try:
         draft = get_draft()
     except HTTPException as exc:
@@ -52,6 +65,18 @@ def get_recommendations():
 
     if not draft.get("inChampSelect"):
         return {"available": False, "message": draft.get("message", "챔피언 선택 세션이 없습니다.")}
-    if RECOMMENDER is None:
-        return {"available": False, "error": MODEL_ERROR or "추천 모델을 불러오지 못했습니다."}
-    return RECOMMENDER.recommend_all(draft)
+
+    result: dict[str, object] = {"available": True}
+    if RECOMMENDER is not None:
+        result.update(RECOMMENDER.recommend_all(draft))
+    else:
+        result["recommendationError"] = MODEL_ERROR or "픽 추천 모델을 불러오지 못했습니다."
+
+    if BAN_RECOMMENDER is not None:
+        result["banRecommendations"] = BAN_RECOMMENDER.recommend(draft)
+    else:
+        result["banRecommendations"] = {
+            "available": False, "minUniqueGames": int(os.getenv("MIN_BAN_GAMES", "1000")),
+            "items": [], "error": BAN_ERROR or "밴 추천 데이터를 불러오지 못했습니다.",
+        }
+    return result
