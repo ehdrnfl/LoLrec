@@ -28,7 +28,7 @@ try:
     RECOMMENDER: CounterpickRecommender | None = CounterpickRecommender(
         model_path=MODEL_PATH,
         matchup_csv=MATCHUP_CSV,
-        min_role_games=int(os.getenv("MIN_ROLE_GAMES", "200")),
+        min_role_games=int(os.getenv("MIN_ROLE_GAMES", "500")),
         top_k=int(os.getenv("RECOMMENDATION_TOP_K", "5")),
     )
     MODEL_ERROR = ""
